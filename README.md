@@ -1,93 +1,100 @@
-# SmartParkGrid Services
+# 🅿️ SmartParkGrid Services
+### Microservices-Based Smart Parking and Booking Platform
 
-ParkGrid is a Maven multi-module Spring Boot 4.1.0 application. The business behavior and
-database schema remain compatible with the original consolidated API, while deployable
-service boundaries are now explicit:
+*Building scalable, secure and cloud-ready parking infrastructure through modern backend engineering.*
 
-| Module | Application | Port | Responsibility |
-|---|---|---:|---|
-| `eureka` | `eureka-server` | 8761 | Service registry |
-| `gateway` | `api-gateway` | 8081 | Edge routing and load balancing |
-| `services/parking-service` | `parking-service` | 8080 | MySQL-backed auth, zones, slots, and compatibility API |
-| `services/booking-service` | `booking-service` | 8082 | Booking facade; forwards authenticated requests to parking |
-| `services/billing-service` | `billing-service` | 8083 | Billing facade; obtains quotes from parking |
+SmartParkGrid is a Java-based Maven multi-module application developed using Spring Boot and Spring Cloud. It transforms a consolidated parking API into independently deployable services while preserving existing business functionality and database compatibility.
 
-Booking calls Billing for `/api/bookings/{id}/quote`, and Billing calls the parking service's
-internal quote endpoint. The parking service remains the source of truth for transactions,
-JWT role enforcement, overlap locking, tariffs, cancellation, and MySQL persistence. This
-keeps existing clients working while allowing each service to be deployed independently.
+The platform integrates parking management, authentication, reservations, billing and administration through a centralized API Gateway.
 
-##Local Build and run
+## 🎯 Project Objective
 
-The root `pom.xml` is an aggregator and pins Spring Boot `4.1.0` and the compatible Spring
-Cloud Oakwood release `2025.1.2`. Run the complete build with:
+Traditional parking-management applications often depend on tightly coupled components, making maintenance, scaling and deployment challenging.
 
-```text
+SmartParkGrid addresses this challenge by separating service discovery, request routing, parking management, booking and billing into clearly defined service boundaries while maintaining compatibility with existing clients.
+
+## 🏗️ System Architecture
+
+| Service | Port | Responsibility |
+|---|---:|---|
+| Eureka Server | 8761 | Service registration and discovery |
+| API Gateway | 8081 | Centralized routing and load balancing |
+| Parking Service | 8080 | Authentication, zones, slots and MySQL persistence |
+| Booking Service | 8082 | Reservation management and request forwarding |
+| Billing Service | 8083 | Booking quotations and fare calculation |
+
+**Client → API Gateway → Registered Microservices → MySQL**
+
+Booking Service communicates with Billing Service for booking quotations. Billing Service retrieves the required information from Parking Service, which remains the source of truth for business transactions and persistent data.
+
+## 🚀 Key Features
+
+- Maven multi-module microservices architecture.
+- Centralized API Gateway and Eureka service discovery.
+- JWT authentication and role-based authorization.
+- Parking-zone and slot management.
+- Booking conflict prevention through overlap locking.
+- Secure reservation and cancellation workflows.
+- INR-based tariff and billing calculations.
+- MySQL-backed persistent storage.
+- Docker-based deployment and standardized error responses.
+
+## 🛠️ Technology Stack
+
+Java | Spring Boot 4.1.0 | Spring Cloud 2025.1.2 | Netflix Eureka | MySQL 8 | Maven | Docker
+
+## ⚙️ Build and Run
+
+Build the complete application:
+
+```bash id="8sg3fe"
 mvn clean verify
 ```
 
-Create `parkingslot` in MySQL 8, copy `.env.example` to `.env`, and set `MYSQL_PASSWORD`
-and a 32+ character `JWT_SECRET`. The application has no development fallback for either
-secret and will fail fast if they are missing. Then run:
+Create the `parkingslot` MySQL database and configure `.env` using `.env.example`.
 
-```text
+Set a valid `MYSQL_PASSWORD` and a `JWT_SECRET` containing at least 32 characters.
+
+Start the services:
+
+```bash id="f4h8du"
 docker compose up --build
 ```
 
-Use `http://localhost:8081/api/...` through the gateway. Eureka registration is enabled
-by default and can be disabled per service with `EUREKA_ENABLED`, `EUREKA_REGISTER`, or
-`EUREKA_FETCH`. Direct service URLs are useful for diagnostics.
+Access the API through:
 
-## Deploy to Render
+`http://localhost:8081/api/...`
 
-The root `render.yaml` Blueprint defines the MySQL 8.4 service with a 10 GB persistent
-disk, Eureka, the three application services, and a public API Gateway. In Render, create
-a Blueprint from this repository and apply the reviewed resources. Render generates the
-MySQL and JWT secrets; the Gateway URL is assigned by Render after its first successful
-deploy. This creates a new database and does not migrate data from a local MySQL instance.
+Existing endpoints remain available under `/api/auth`, `/api/parking`, `/api/bookings`, `/api/billing` and `/api/admin`.
 
-The Blueprint uses six `starter` services and a 10 GB disk. At the listed starting rates,
-the estimated baseline is about **$44.50/month** before bandwidth, taxes, or other usage.
-Review Render's current pricing and the Blueprint's final cost estimate before applying.
+## 🔐 Security and Billing
 
-Existing endpoints remain under `/api/auth`, `/api/parking`, `/api/bookings`,
-`/api/billing`, and `/api/admin`. Parking rates and booking amounts are exposed with
-`currency: "INR"` and INR-labelled fields such as `rateInr`, `ratePerHourInr`,
-`amountInr`, `totalInr`, and `revenueInr`. The older `*Cents` fields remain temporarily
-for client compatibility. The existing integer tariff values are treated as whole INR
-amounts by the API.
+Public registration creates only `USER` accounts. Administrator initialization is externally configured, and booking cancellation verifies authenticated user ownership.
 
-`GET /api/bookings/mine` is restricted to authenticated users with the `USER` role.
-`POST /api/bookings/{id}/cancel` is also user-only and verifies that the authenticated
-user owns the booking before cancellation. Admin tokens receive `403 Forbidden` for
-these user booking endpoints.
+Parking tariffs and booking amounts are represented in Indian Rupees (`INR`). Legacy currency fields remain temporarily available for backward compatibility.
 
-### First administrator
+Validation, authentication, authorization and booking-state failures return consistent HTTP status codes with standardized JSON error responses.
 
-Public registration creates only `USER` accounts. For a controlled first-admin bootstrap,
-set the following variables in `.env` for one startup:
+## 🧪 Testing and Cloud Deployment
 
-```text
-ADMIN_BOOTSTRAP_ENABLED=true
-ADMIN_BOOTSTRAP_EMAIL=admin@example.com
-ADMIN_BOOTSTRAP_PASSWORD=use-a-strong-password
-```
+Run focused Parking Service tests:
 
-The account is created only when that email does not already exist. Set
-`ADMIN_BOOTSTRAP_ENABLED=false` after the first successful startup.
-
-### Error responses
-
-Validation failures return `400`, missing or invalid credentials return `401`, insufficient
-roles return `403`, missing resources return `404`, and invalid booking state transitions
-return `409`. Responses use a JSON `error` field so the gateway preserves a consistent API
-shape.
-
-### Tests
-
-Run the focused service tests or the complete reactor build with:
-
-```text
+```bash id="t8j2bk"
 mvn -pl services/parking-service test
-mvn clean verify
 ```
+
+The root `render.yaml` Blueprint supports cloud deployment through Render. It defines the database, service registry, application services and public API Gateway.
+
+Review deployment resources and costs before applying the Blueprint.
+
+## 🌱 Future Scope
+
+- Independent database ownership for each service.
+- Real-time parking occupancy monitoring.
+- Distributed tracing and centralized logging.
+- Event-driven inter-service communication.
+- Intelligent parking recommendations.
+
+---
+
+*Engineering smarter parking through scalable microservices and secure service orchestration.*
