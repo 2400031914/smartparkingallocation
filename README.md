@@ -1,45 +1,88 @@
-ParkGrid is a Maven multi-module Spring Boot 4.1.0 application. The business behavior and database schema remain compatible with the original consolidated API, while deployable service boundaries are now explicit:
+# SmartParkGrid Services
 
-Module	Application	Port	Responsibility
-eureka	eureka-server	8761	Service registry
-gateway	api-gateway	8081	Edge routing and load balancing
-services/parking-service	parking-service	8080	MySQL-backed auth, zones, slots, and compatibility API
-services/booking-service	booking-service	8082	Booking facade; forwards authenticated requests to parking
-services/billing-service	billing-service	8083	Billing facade; obtains quotes from parking
-Booking calls Billing for /api/bookings/{id}/quote, and Billing calls the parking service's internal quote endpoint. The parking service remains the source of truth for transactions, JWT role enforcement, overlap locking, tariffs, cancellation, and MySQL persistence. This keeps existing clients working while allowing each service to be deployed independently.
+ParkGrid is a Maven multi-module Spring Boot 4.1.0 application. The original parking API has been organized into independently deployable services while maintaining existing business logic, database compatibility, and client endpoints.
 
-##Local Build and run
+| **Module** | **Application** | **Port** | **Responsibility** |
+|---|---|---|---|
+| `eureka` | `eureka-server` | 8761 | Service registry |
+| `gateway` | `api-gateway` | 8081 | API routing and load balancing |
+| `services/parking-service` | `parking-service` | 8080 | Authentication, parking zones, slots and MySQL operations |
+| `services/booking-service` | `booking-service` | 8082 | Booking management and request forwarding |
+| `services/billing-service` | `billing-service` | 8083 | Billing and booking quotations |
 
-The root pom.xml is an aggregator and pins Spring Boot 4.1.0 and the compatible Spring Cloud Oakwood release 2025.1.2. Run the complete build with:
+Booking calls Billing for `/api/bookings/{id}/quote`, and Billing obtains the required information from the Parking Service. The Parking Service remains responsible for transactions, JWT authentication, role enforcement, booking conflicts, tariffs, cancellations and database persistence.
 
+This architecture separates application responsibilities while keeping existing clients compatible.
+
+## Local Build and Run
+
+The root `pom.xml` manages all modules and uses Spring Boot `4.1.0` with Spring Cloud `2025.1.2`. Build the complete project using:
+
+```bash
 mvn clean verify
-Create parkingslot in MySQL 8, copy .env.example to .env, and set MYSQL_PASSWORD and a 32+ character JWT_SECRET. The application has no development fallback for either secret and will fail fast if they are missing. Then run:
+```
 
+Create a database named `parkingslot` in MySQL 8. Copy `.env.example` to `.env` and configure `MYSQL_PASSWORD` and a 32+ character `JWT_SECRET`.
+
+The application does not provide default fallback credentials and will fail to start if required secrets are missing. Start the services using:
+
+```bash
 docker compose up --build
-Use http://localhost:8081/api/... through the gateway. Eureka registration is enabled by default and can be disabled per service with EUREKA_ENABLED, EUREKA_REGISTER, or EUREKA_FETCH. Direct service URLs are useful for diagnostics.
+```
 
-Deploy to Render
-The root render.yaml Blueprint defines the MySQL 8.4 service with a 10 GB persistent disk, Eureka, the three application services, and a public API Gateway. In Render, create a Blueprint from this repository and apply the reviewed resources. Render generates the MySQL and JWT secrets; the Gateway URL is assigned by Render after its first successful deploy. This creates a new database and does not migrate data from a local MySQL instance.
+Access the application through `http://localhost:8081/api/...`. Eureka registration is enabled by default and can be configured using `EUREKA_ENABLED`, `EUREKA_REGISTER` and `EUREKA_FETCH`.
 
-The Blueprint uses six starter services and a 10 GB disk. At the listed starting rates, the estimated baseline is about $44.50/month before bandwidth, taxes, or other usage. Review Render's current pricing and the Blueprint's final cost estimate before applying.
+## Service Communication
 
-Existing endpoints remain under /api/auth, /api/parking, /api/bookings, /api/billing, and /api/admin. Parking rates and booking amounts are exposed with currency: "INR" and INR-labelled fields such as rateInr, ratePerHourInr, amountInr, totalInr, and revenueInr. The older *Cents fields remain temporarily for client compatibility. The existing integer tariff values are treated as whole INR amounts by the API.
+The API Gateway provides a common entry point for client requests and forwards them to the respective services. Eureka handles service registration and discovery.
 
-GET /api/bookings/mine is restricted to authenticated users with the USER role. POST /api/bookings/{id}/cancel is also user-only and verifies that the authenticated user owns the booking before cancellation. Admin tokens receive 403 Forbidden for these user booking endpoints.
+Booking Service communicates with Billing Service for quotations, while Billing Service retrieves pricing information from Parking Service. Direct service URLs can also be used for diagnostics.
 
-First administrator
-Public registration creates only USER accounts. For a controlled first-admin bootstrap, set the following variables in .env for one startup:
+## Deploy to Render
 
+The root `render.yaml` Blueprint defines the MySQL 8.4 database, Eureka Server, three application services and the public API Gateway.
+
+Create a Blueprint from this GitHub repository in Render and review the generated resources before deployment. Render generates the database and JWT secrets, and the Gateway URL is assigned after successful deployment.
+
+The Blueprint uses six Starter services and a 10 GB persistent disk, with an estimated starting cost of approximately **$44.50/month**, excluding bandwidth, taxes and additional usage. Review the final deployment cost before applying.
+
+## API Endpoints and Currency
+
+Existing endpoints remain available under `/api/auth`, `/api/parking`, `/api/bookings`, `/api/billing` and `/api/admin`.
+
+Parking rates and booking amounts are represented in Indian Rupees (`INR`) using fields such as `rateInr`, `ratePerHourInr`, `amountInr`, `totalInr` and `revenueInr`. Older `*Cents` fields remain available temporarily for client compatibility.
+
+`GET /api/bookings/mine` is restricted to authenticated users with the `USER` role. `POST /api/bookings/{id}/cancel` verifies booking ownership before cancellation. Admin tokens receive `403 Forbidden` for these user-only endpoints.
+
+## First Administrator
+
+Public registration creates only `USER` accounts. For initial administrator creation, configure the following variables in `.env` for one startup:
+
+```env
 ADMIN_BOOTSTRAP_ENABLED=true
 ADMIN_BOOTSTRAP_EMAIL=admin@example.com
 ADMIN_BOOTSTRAP_PASSWORD=use-a-strong-password
-The account is created only when that email does not already exist. Set ADMIN_BOOTSTRAP_ENABLED=false after the first successful startup.
+```
 
-Error responses
-Validation failures return 400, missing or invalid credentials return 401, insufficient roles return 403, missing resources return 404, and invalid booking state transitions return 409. Responses use a JSON error field so the gateway preserves a consistent API shape.
+The administrator account is created only if the email does not already exist. Set `ADMIN_BOOTSTRAP_ENABLED=false` after the first successful startup.
 
-Tests
-Run the focused service tests or the complete reactor build with:
+## Error Responses
 
+| Status Code | Description |
+|---|---|
+| 400 | Validation failures |
+| 401 | Missing or invalid credentials |
+| 403 | Insufficient permissions |
+| 404 | Requested resource not found |
+| 409 | Invalid booking state transition |
+
+All error responses use a common JSON `error` field to maintain a consistent API response format.
+
+## Tests
+
+Run the focused Parking Service tests or verify the complete Maven project using:
+
+```bash
 mvn -pl services/parking-service test
 mvn clean verify
+```
